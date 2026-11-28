@@ -64,7 +64,7 @@ scored either way.
 | Marker compliance | **100%** | 6/6 out-of-corpus questions declined *with* the refusal marker — see Limitations |
 | English / Tagalog | 92.6% / 100% | 25/27 and 6/6 |
 | Answer quality | 4.50 / 5 | 16 answers, scored against the cited provisions — see caveat below |
-| Unit tests | 43 passing | breach logic, chunker, citation grounding, reranking, quota |
+| Unit tests | 47 passing | breach logic, chunker, citation grounding, reranking, quota |
 
 The questions do not name the issuance they are looking for. "Do we have to
 tell the NPC anything about the systems we run?" rather than "which circular
@@ -253,9 +253,26 @@ Two things make this a fallback rather than a second guess. It is **visible** �
 an answer from the second vendor is labelled *answered by the fallback
 provider* in the meta line, for the same reason a degraded answer says so.
 And it is **measurable** — `LLM_FORCE_FALLBACK=1 npm run eval` scores it
-against the same 39 questions, because a different model may follow the
-citation format and the `INSUFFICIENT_CONTEXT` rule less reliably, and a
-silently worse answer is a worse failure than an honest degradation.
+against the same 39 questions.
+
+It was measured, on its first night, and the result changed the design.
+With the primary out of quota, the fallback answered all 22 warmed questions
+and **declined ten of them** — every Tagalog question and the supersession
+case among them, all of which the primary answers correctly. `gpt-oss-120b`
+reads the refusal rule more strictly than Gemini does.
+
+What settled it was not which model is better but what the reader sees. A
+decline shows nothing: no citation, no provision, by design. The degraded
+path shows the governing provisions in full, with links. So **a fallback that
+declines is dropped and the source text served instead**; only a fallback
+answer carrying citations is kept, and none of its refusals is ever cached.
+The primary's own refusals are untouched — those are measured, and refusing
+when the corpus does not cover a question is the behaviour this tool exists
+to have.
+
+The fallback mechanism itself worked on the first real outage: 36 primary
+failures, the second vendor answered every one. The model was the wrong fit;
+the design was not.
 
 On data handling, which matters more than usual here: Groq's Data Processing
 Addendum commits to not training on customer content, and Zero Data Retention

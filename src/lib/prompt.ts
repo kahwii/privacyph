@@ -160,6 +160,33 @@ export function citesSomething(answer: string): boolean {
   return CITATION.test(answer);
 }
 
+/**
+ * Should a fallback-provider answer be discarded in favour of source text?
+ *
+ * A refusal from the fallback is worth less than no fallback at all. Measured
+ * on 29 November: with the primary out of quota, the second vendor answered
+ * all 22 warmed questions and declined ten -- every Tagalog question and the
+ * supersession case among them, all of which the primary answers. A different
+ * model reads the refusal rule more strictly.
+ *
+ * What settles it is not which model is better but what the user sees. A
+ * decline shows nothing: no citation, no provision, by design. The degraded
+ * path shows the governing provisions in full, with links. So a fallback that
+ * declines is dropped, and a fallback that answers with citations is kept.
+ *
+ * The primary's refusals are untouched: those are measured, and refusing when
+ * the corpus does not cover a question is the behaviour this tool exists to
+ * have.
+ */
+export function discardFallback(
+  viaFallback: boolean,
+  insufficient: boolean,
+  answer: string
+): boolean {
+  if (!viaFallback) return false;
+  return insufficient || !citesSomething(answer);
+}
+
 export function stripInsufficientMarker(answer: string): {
   text: string;
   insufficient: boolean;

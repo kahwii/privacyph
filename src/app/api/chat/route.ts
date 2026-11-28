@@ -8,6 +8,7 @@ import {
   sourcesOnlyAnswer,
   stripInsufficientMarker,
   citesSomething,
+  discardFallback,
 } from '@/lib/prompt';
 import { generate } from '@/lib/llm';
 import { serviceClient } from '@/lib/supabase';
@@ -89,9 +90,31 @@ export async function POST(req: NextRequest) {
           buildUserPrompt(question, chunks, superseded)
         );
         const parsed = stripInsufficientMarker(generated.text);
-        answer = parsed.text;
-        insufficient = parsed.insufficient;
-        viaFallback = generated.fallback;
+
+        // A refusal from the fallback is worth less than no fallback at all.
+        //
+        // Measured on 29 November: with Gemini out of quota, the second
+        // vendor answered all 22 warmed questions and declined ten of them --
+        // including every Tagalog question and the supersession case, all of
+        // which the primary answers correctly. A different model reads rule 8
+        // more strictly, and that is its right.
+        //
+        // But compare what the user sees. A decline shows nothing: no
+        // citation, no provision, by design. The degraded path shows the
+        // three governing provisions in full, with links. When the fallback
+        // declines, the source text is the better answer, so the decline is
+        // treated as a failure and dropped.
+        //
+        // Kept only when the fallback produces a real, cited answer.
+        if (discardFallback(generated.fallback, parsed.insufficient, parsed.text)) {
+          console.warn('[chat] fallback declined; serving sources instead of its refusal');
+          answer = sourcesOnlyAnswer(chunks);
+          degraded = true;
+        } else {
+          answer = parsed.text;
+          insufficient = parsed.insufficient;
+          viaFallback = generated.fallback;
+        }
       } catch (err) {
         // Retrieval succeeded; only the summariser is down. Serve the
         // provisions rather than an error — they are what the user came for.
