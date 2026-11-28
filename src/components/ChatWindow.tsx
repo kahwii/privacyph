@@ -18,6 +18,7 @@ interface Message {
   refused?: boolean;
   insufficient?: boolean;
   degraded?: boolean;
+  fallback?: boolean;
 }
 
 interface Starter {
@@ -144,6 +145,7 @@ export default function ChatWindow() {
         refused: data.refused,
         insufficient: data.insufficient,
         degraded: data.degraded,
+        fallback: data.fallback,
       };
     } catch {
       return {
@@ -231,6 +233,7 @@ export default function ChatWindow() {
                   {t.answer.refused && !t.answer.insufficient && ' · below floor, nothing sent to the model'}
                   {t.answer.insufficient && ' · retrieved, no answer found in it'}
                   {t.answer.degraded && ' · summariser busy, showing source text'}
+                  {t.answer.fallback && ' · answered by the fallback provider'}
                   {t.answer.degraded && (
                     <button
                       type="button"

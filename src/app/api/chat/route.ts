@@ -78,15 +78,20 @@ export async function POST(req: NextRequest) {
     let answer: string;
     let degraded = false;
     let insufficient = false;
+    let viaFallback = false;
 
     if (refused) {
       answer = REFUSAL;
     } else {
       try {
-        const raw = await generate(SYSTEM_PROMPT, buildUserPrompt(question, chunks, superseded));
-        const parsed = stripInsufficientMarker(raw);
+        const generated = await generate(
+          SYSTEM_PROMPT,
+          buildUserPrompt(question, chunks, superseded)
+        );
+        const parsed = stripInsufficientMarker(generated.text);
         answer = parsed.text;
         insufficient = parsed.insufficient;
+        viaFallback = generated.fallback;
       } catch (err) {
         // Retrieval succeeded; only the summariser is down. Serve the
         // provisions rather than an error — they are what the user came for.
@@ -144,6 +149,7 @@ export async function POST(req: NextRequest) {
       refused,
       insufficient: insufficient || ungrounded,
       degraded,
+      fallback: viaFallback,
       confidence: Number(topSimilarity.toFixed(3)),
     });
   } catch (err) {

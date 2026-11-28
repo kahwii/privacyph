@@ -239,6 +239,31 @@ now scores the two languages separately so a regression would show.
 
 ## Design decisions worth defending
 
+**A second vendor, and it says when it answered.** Gemini's free tier sheds
+load under demand, and when it does it sheds all of it: six models, swept for
+forty seconds, every one refusing or timing out. No retry strategy fixes that,
+because the capacity is not there to retry into — four were tried before this.
+
+What fixes it is a different company's capacity. Groq speaks the OpenAI
+chat-completions shape this file already implements, so the fallback is a base
+URL, a key and a model list rather than a new adapter. It is unset by default:
+without `FALLBACK_API_KEY` the behaviour is exactly as before.
+
+Two things make this a fallback rather than a second guess. It is **visible** —
+an answer from the second vendor is labelled *answered by the fallback
+provider* in the meta line, for the same reason a degraded answer says so.
+And it is **measurable** — `LLM_FORCE_FALLBACK=1 npm run eval` scores it
+against the same 39 questions, because a different model may follow the
+citation format and the `INSUFFICIENT_CONTEXT` rule less reliably, and a
+silently worse answer is a worse failure than an honest degradation.
+
+On data handling, which matters more than usual here: Groq's Data Processing
+Addendum commits to not training on customer content, and Zero Data Retention
+is available to all accounts in Data Controls. Its own documentation is
+inconsistent about default retention — the page body says inference data is
+not retained, the page metadata says thirty days — so ZDR is enabled rather
+than relied on by default.
+
 **Answers are cached, and failures are not.** Retrieval is ours and has never
 failed under measurement; generation is rented, and on a free tier Google
 sheds it first when the models are busy. On 25 November 2026 six models, swept
@@ -348,6 +373,7 @@ npm test                                           # 19 unit tests
 npm run eval                                       # retrieval benchmark (dense)
 npm run eval -- --mode=hybrid                      # the same benchmark, hybrid
 npm run warm-cache                                 # fill the answer cache
+LLM_FORCE_FALLBACK=1 npm run eval                  # benchmark the second vendor
 npm run check-citations                            # every citation vs the PDFs
 node scripts/inspect-chunks.mjs                    # chunking report, no API cost
 node --env-file=.env.local scripts/list-models.mjs # what the key can actually use

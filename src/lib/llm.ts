@@ -27,6 +27,29 @@ const CHAT_BASE_URL = process.env.LLM_BASE_URL ?? 'https://api.openai.com/v1';
 const GEMINI_BASE_URL =
   process.env.GEMINI_BASE_URL ?? 'https://generativelanguage.googleapis.com/v1beta';
 
+/**
+ * A second vendor, used only when the first has failed on every model.
+ *
+ * Measured over three evenings: Gemini's free tier sheds load under demand,
+ * and when it does it sheds all of it -- six models, swept for forty seconds,
+ * every one refusing or timing out. No retry strategy fixes that, because the
+ * capacity is not there to retry into.
+ *
+ * What fixes it is a different company's capacity. Groq speaks the OpenAI
+ * chat-completions shape, which this file already implements for the openai
+ * provider, so the fallback is a base URL, a key and a model list rather than
+ * a new adapter.
+ *
+ * Unset by default. Without FALLBACK_API_KEY the behaviour is exactly as
+ * before, so a missing key degrades to source text rather than erroring.
+ */
+const FALLBACK_API_KEY = process.env.FALLBACK_API_KEY;
+const FALLBACK_BASE_URL = process.env.FALLBACK_BASE_URL ?? 'https://api.groq.com/openai/v1';
+const FALLBACK_MODELS = (process.env.FALLBACK_MODELS ?? 'openai/gpt-oss-120b,openai/gpt-oss-20b')
+  .split(',')
+  .map((m) => m.trim())
+  .filter(Boolean);
+
 const EMBEDDING_MODEL = process.env.EMBEDDING_MODEL ?? 'text-embedding-3-small';
 const GENERATION_MODEL = process.env.GENERATION_MODEL ?? 'gpt-4o-mini';
 
@@ -179,6 +202,14 @@ const GENERATION_BUDGET_MS = 36_000;
 const PER_CALL_TIMEOUT_MS = 12_000;
 
 /**
+ * The fallback gets its own budget rather than the remains of the primary's,
+ * because reaching it means the primary's budget is already spent. Short:
+ * by this point the visitor has waited 36 seconds, and a second vendor that
+ * is also struggling is not worth another 36.
+ */
+const FALLBACK_BUDGET_MS = 15_000;
+
+/**
  * Calls Gemini's own generateContent endpoint.
  *
  * Generation used to go through Gemini's OpenAI-compatibility layer, for the
@@ -241,12 +272,13 @@ async function generateCompat(
   model: string,
   system: string,
   user: string,
-  temperature: number
-,
-  tries: number
+  temperature: number,
+  tries: number,
+  baseUrl: string = CHAT_BASE_URL,
+  apiKey: string = API_KEY
 ): Promise<string> {
   const json = await post(
-    `${CHAT_BASE_URL}/chat/completions`,
+    `${baseUrl}/chat/completions`,
     {
       model,
       temperature,
@@ -255,7 +287,7 @@ async function generateCompat(
         { role: 'user', content: user },
       ],
     },
-    { Authorization: `Bearer ${API_KEY}` },
+    { Authorization: `Bearer ${apiKey}` },
     tries,
     PER_CALL_TIMEOUT_MS
   );
@@ -274,15 +306,29 @@ async function generateCompat(
  * than yes in three minutes — and a serverless function would have been killed
  * long before either.
  */
+export interface Generated {
+  text: string;
+  /** True when the primary vendor failed and a second one answered. */
+  fallback: boolean;
+}
+
 export async function generate(
   system: string,
   user: string,
   temperature = 0.1
-): Promise<string> {
+): Promise<Generated> {
   const models = (process.env.GENERATION_MODELS ?? GENERATION_MODEL)
     .split(',')
     .map((m) => m.trim())
     .filter(Boolean);
+
+  // The fallback only runs when the primary has failed, which makes its
+  // answers impossible to benchmark: you cannot wait for an outage to measure
+  // quality. This forces it, so `LLM_FORCE_FALLBACK=1 npm run eval` scores the
+  // second vendor against the same 39 questions as the first. Without a
+  // measured comparison, a fallback is just an untested path that runs only
+  // when nobody is watching.
+  const forceFallback = process.env.LLM_FORCE_FALLBACK === '1';
 
   const call = PROVIDER === 'gemini' ? generateNative : generateCompat;
 
@@ -307,7 +353,7 @@ export async function generate(
   //
   // The pause grows 2s, 4s, 8s so a long outage is not hammered, and every
   // sweep re-checks the deadline rather than trusting the arithmetic.
-  for (let sweep = 0; Date.now() < deadline; sweep++) {
+  for (let sweep = 0; !forceFallback && Date.now() < deadline; sweep++) {
     if (sweep > 0) {
       const pause = Math.min(2000 * 2 ** (sweep - 1), 8000);
       if (Date.now() + pause >= deadline) break;
@@ -322,15 +368,43 @@ export async function generate(
         if (failures.length) {
           console.warn(`[llm] ${model} answered after ${failures.length} failure(s): ${failures.slice(0, 3).join(' | ')}`);
         }
-        return text;
+        return { text, fallback: false };
       } catch (err) {
         failures.push(`${model} — ${(err as Error).message.replace(/\s+/g, ' ').slice(0, 160)}`);
       }
     }
   }
 
+  // Every model at the primary vendor has refused. One more door, at a
+  // different company: separate hardware, separate capacity, separate
+  // outage. Given its own budget rather than the remains of the first, since
+  // arriving here means the first budget is already spent.
+  if (FALLBACK_API_KEY) {
+    const fallbackDeadline = Date.now() + FALLBACK_BUDGET_MS;
+    for (const model of FALLBACK_MODELS) {
+      if (Date.now() >= fallbackDeadline) break;
+      try {
+        const text = await generateCompat(
+          model,
+          system,
+          user,
+          temperature,
+          1,
+          FALLBACK_BASE_URL,
+          FALLBACK_API_KEY
+        );
+        console.warn(
+          `[llm] fallback provider answered with ${model} after ${failures.length} primary failure(s)`
+        );
+        return { text, fallback: true };
+      } catch (err) {
+        failures.push(`fallback ${model} — ${(err as Error).message.replace(/\s+/g, ' ').slice(0, 160)}`);
+      }
+    }
+  }
+
   throw new Error(
     `every generation model failed ${failures.length} time(s) in ${Math.round(GENERATION_BUDGET_MS / 1000)}s:\n  ` +
-      failures.slice(-models.length).join('\n  ')
+      failures.slice(-(models.length + FALLBACK_MODELS.length)).join('\n  ')
   );
 }

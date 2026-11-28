@@ -137,9 +137,11 @@ async function main() {
       answer = REFUSAL;
     } else {
       try {
-        const parsed = stripInsufficientMarker(
-          await generate(SYSTEM_PROMPT, buildUserPrompt(row.question, chunks, superseded))
+        const generated = await generate(
+          SYSTEM_PROMPT,
+          buildUserPrompt(row.question, chunks, superseded)
         );
+        const parsed = stripInsufficientMarker(generated.text);
         answer = parsed.text;
         declinedByModel = parsed.insufficient;
       } catch (err) {
