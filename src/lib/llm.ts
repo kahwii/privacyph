@@ -154,8 +154,29 @@ export async function embedBatch(
 }
 
 /** Overall budget for one answer. Past this, stop walking the chain. */
-const GENERATION_BUDGET_MS = 45_000;
-const PER_CALL_TIMEOUT_MS = 25_000;
+/**
+ * Measured on the live site, 28 November 2026. A request that fell through to
+ * the degraded path logged:
+ *
+ *   every generation model failed 3 time(s) in 45s:
+ *     gemini-3.8-flash — aborted due to timeout
+ *     gemini-3.7-flash — HTTP 503: this model is currently experiencing high demand
+ *     gemini-3.6-flash — aborted due to timeout
+ *
+ * Three of six models, and the visitor waited 58 seconds for it. Two slow
+ * models had eaten the entire budget at 25 seconds each, so gemini-3.5-flash,
+ * gemini-2.5-flash and gemini-flash-latest were never tried at all -- the
+ * chain was six doors wide and three of them opened.
+ *
+ * A flash model answers this prompt in two to eight seconds when it is
+ * healthy. One that has not produced a byte in twelve is struggling, and the
+ * next model is a better bet than another thirteen seconds of waiting. The
+ * shorter timeout buys more attempts inside a shorter total wait: at worst
+ * three full timeouts in 36s rather than two in 45, and far more when a model
+ * refuses quickly instead of hanging.
+ */
+const GENERATION_BUDGET_MS = 36_000;
+const PER_CALL_TIMEOUT_MS = 12_000;
 
 /**
  * Calls Gemini's own generateContent endpoint.
