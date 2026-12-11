@@ -10,8 +10,8 @@ import { serviceClient } from '@/lib/supabase';
  * nobody opens it for a month, and the first person who does gets a dead
  * site. Not a degraded answer -- no retrieval at all.
  *
- * A scheduled request to this route is enough to count as activity. It reads
- * one row and never touches the language model, so keeping the project alive
+ * A scheduled request to this route counts as activity. It reads real rows
+ * from both tables and never touches the language model, so keeping the project alive
  * costs no generation quota. See .github/workflows/keepalive.yml.
  *
  * force-dynamic matters: cached at the edge, this would answer without ever
@@ -24,16 +24,27 @@ export async function GET() {
   const started = Date.now();
 
   try {
-    const { count, error } = await serviceClient()
-      .from('documents')
-      .select('id', { count: 'exact', head: true })
-      .eq('is_current', true);
+    // Real reads, not a bare count. The first version ran a single
+    // head-only count twice a week; every run succeeded and Supabase still
+    // warned on 11 December that the project had too little activity to stay
+    // awake. Their threshold is unpublished, so this reads actual rows from
+    // both tables the app depends on -- still no language model, still cheap.
+    const db = serviceClient();
+    const [docs, chunks] = await Promise.all([
+      db.from('documents').select('short_code, is_current'),
+      db.from('chunks').select('id, section_label, content').limit(25),
+    ]);
 
-    if (error) throw new Error(error.message);
+    if (docs.error) throw new Error(docs.error.message);
+    if (chunks.error) throw new Error(chunks.error.message);
+
+    const current = (docs.data ?? []).filter((d) => d.is_current).length;
 
     return NextResponse.json({
       ok: true,
-      currentIssuances: count ?? 0,
+      currentIssuances: current,
+      documents: docs.data?.length ?? 0,
+      chunksRead: chunks.data?.length ?? 0,
       latencyMs: Date.now() - started,
     });
   } catch (err) {

@@ -466,9 +466,12 @@ issuances are retained with their replacements recorded.
 - [ ] Give Supabase production its own key for the same security reason.
 - [x] **Keep the database awake.** Free Supabase projects pause after a week
       of too little activity, which for a portfolio project is the normal
-      state. `GET /api/health` reads one row and touches no language model;
-      `.github/workflows/keepalive.yml` calls it twice a week and fails loudly
-      if the site does not answer. The endpoint is `force-dynamic` — cached at
+      state. `GET /api/health` reads real rows from `documents` and `chunks`
+      and touches no language model; `.github/workflows/keepalive.yml` calls
+      it daily and fails loudly if the site does not answer. It started as one
+      bare count twice a week: every run succeeded, and Supabase still warned
+      on 11 December that the project had too little activity. Their threshold
+      is unpublished, so this is a stronger guess, not a proven one. The endpoint is `force-dynamic` — cached at
       the edge it would report success without ever reaching the database,
       keeping nothing awake and saying everything was fine.
 

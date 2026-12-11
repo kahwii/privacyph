@@ -5,8 +5,12 @@
 # a resume quietly stops working, and the first person to notice is whoever
 # opened it.
 #
-# Twice a week is comfortably inside the one-week window and leaves room for a
-# missed run. GitHub delays scheduled jobs under load, so the minute is
+# Daily. It began twice a week, and twice a week was not enough: every run
+# from 25 November to 11 December succeeded, and Supabase still sent the
+# "going to be paused" warning on 11 December. Their threshold is "too little
+# activity", not "no activity", and it is not published -- so the ping now runs
+# every day and does real reads (see src/app/api/health/route.ts) rather than
+# one bare count. GitHub delays scheduled jobs under load, so the minute is
 # deliberately off the hour.
 #
 # One caveat worth knowing rather than discovering: GitHub disables scheduled
@@ -16,7 +20,7 @@ name: keepalive
 
 on:
   schedule:
-    - cron: '17 7 * * 1,4' # Mondays and Thursdays, 07:17 UTC
+    - cron: '17 7 * * *' # daily, 07:17 UTC
   workflow_dispatch: # so it can be run by hand from the Actions tab
 
 jobs:
